@@ -1,10 +1,7 @@
 streamlit>=1.36
 pandas
 openpyxl
-rapidfuzz
-xlsxwriter
 pymupdf
 Pillow
 rapidocr-onnxruntime
-libgl1
-libglib2.0-0
+opencv-python-headless
