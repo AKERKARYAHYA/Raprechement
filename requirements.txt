@@ -3,7 +3,6 @@ pandas
 openpyxl
 rapidfuzz
 xlsxwriter
-openpyxl
 pymupdf
 Pillow
 rapidocr-onnxruntime
