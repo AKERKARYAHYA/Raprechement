@@ -75,6 +75,7 @@ pages = {
         st.Page("views/6_Canevas.py", title="Vérsement Esp", icon="📋", url_path="canevas"),
         st.Page("views/7_appFrais.py", title="Gestion Frais", icon="💶", url_path="app-frais"),
         st.Page("views/8_Montants_Paires.py", title="Montants Paires", icon="📋", url_path="Montants Paires"),
+        st.Page("views/9_fichiersimt.py", title="Montants Paires", icon="📋", url_path="Fichier Simt"),
     ]
 }
 
