@@ -360,7 +360,7 @@ def clean_beneficiary_name_no_ref(
     name_clean = normalize_text(re.sub(r"[^A-ZÀ-ÿ\s\-\.]", " ", " ".join(kept_tokens)), smart_split=smart_split)
     name_clean = re.sub(r"^\d{1,3}\s+", "", name_clean).strip()
     if strip_bank_tags:
-        pattern_tail = r"(?:\s+(?:BP\s*QZ|BPQZ|QZ|CAM|TAMWILALF|SGMB|CIH|SG|CAME\d*|AWB|BMCE|BMCIL|BMCEL|CIH|SGMB|BCP|CDM|CFG|REP))+$"
+        pattern_tail = r"(?:\s+(?:BP\s*QZ|BPQZ|QZ|CAM|TAMWILALF|SGMB|CIH|SG|CAME|BMCI|ALBARID\d*|AWB|BMCE|BMCIL|BMCEL|CIH|SGMB|BCP|CDM|CFG|REP))+$"
         name_clean = re.sub(pattern_tail, "", name_clean).strip()
     return name_clean
 
