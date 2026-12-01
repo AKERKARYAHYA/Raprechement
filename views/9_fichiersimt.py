@@ -255,25 +255,34 @@ def extract_pdf_rows_with_layout(pdf_bytes: bytes, dpi: int = 300, y_tol: float 
         return [], total_pages, f"OCR_ERROR: {e}"
 
 
-# Détecte les marqueurs de virement/page type "1/8", "2/8", ..., "8/8" ou "PAGE 1/8"
+# Détecte uniquement les marqueurs de page/virement type "1/8", "2/8", ..., "8/8" ou "PAGE 1/8"
+# (en évitant les références/codes contenant "/" ou des dénominateurs aberrants comme 39/53 ou 53/53)
 VIREMENT_RATIO_PATTERN = re.compile(
-    r"(?<!\d)(?<!\d/)(?<!\d\.)([1-9]\d?)\s*/\s*([1-9]\d?)(?!\s*/\s*\d)(?!\d)"
+    r"(?:\bPAGE\s*)?(?<!\d)(?<!\d/)(?<!\d\.)([1-9]\d?)\s*/\s*([1-9]\d?)(?!\s*/\s*\d)(?!\d)"
+)
+
+AMOUNT_CHECK_RE = re.compile(
+    r"(?<![A-Za-z0-9\-])(\d{1,3}(?:[\s\.]\d{3})*[,\.]\s*\d{1,2}|\d{3,9}[,\.]\s*\d{1,2})(?![A-Za-z0-9])"
 )
 
 
-def extract_virement_num_from_line(line: str) -> tuple[int | None, int | None, str]:
+def extract_virement_num_from_line(line: str, max_expected_total: int = 30) -> tuple[int | None, int | None, str]:
     """
-    Cherche un motif X/Y (ex: 1/8, 2/8 ... 8/8) représentant le numéro du virement/page sur Y.
-    Retourne (num_virement, total_virements, motif_trouve).
+    Cherche un motif X/Y (ex: 1/8, 2/8 ... 8/8) représentant le numéro de page/virement sur Y.
+    Ignore les lignes contenant un montant/RIB/référence afin d'éviter les faux positifs (ex: 39/53).
     """
     up = str(line or "").upper()
+    if AMOUNT_CHECK_RE.search(up) or re.search(r"\b(REF|R[ÉE]F|RIB|LOT|MONTANT)\b", up):
+        return None, None, ""
+    if re.search(r"\d{10,}", re.sub(r"\s+", "", up)):
+        return None, None, ""
+
     for m in VIREMENT_RATIO_PATTERN.finditer(up):
         cur_n = int(m.group(1))
         tot_n = int(m.group(2))
-        if 1 <= cur_n <= tot_n <= 200:
-            # Éviter d'interpréter une date JJ/MM ou MM/AA si ce n'est pas un compteur cohérent
+        if 1 <= cur_n <= tot_n <= max_expected_total:
             ctx_before = up[max(0, m.start() - 12):m.start()]
-            if any(k in ctx_before for k in ["DATE", "DU ", "AU ", "LE "]):
+            if any(k in ctx_before for k in ["DATE", "DU ", "AU ", "LE ", "N°", "NO ", "NUM"]):
                 continue
             return cur_n, tot_n, m.group(0)
     return None, None, ""
@@ -395,6 +404,9 @@ def extract_pdf_table_with_virement_sections(
         r"(?<![A-Za-z0-9\-])(\d{1,3}(?:[\s\.]\d{3})*[,\.]\s*\d{1,2}|\d{3,9}[,\.]\s*\d{1,2})(?![A-Za-z0-9])"
     )
 
+    max_pages_in_rows = max((int(r[0].get("page", 1)) for r in rows_boxes if r), default=1)
+    max_expected_total = max(max_pages_in_rows + 2, 20)
+
     current_virement_num = 1
     detected_virement_nums = []
     current_page_tracker = None
@@ -406,7 +418,7 @@ def extract_pdf_table_with_virement_sections(
         up_line = full_line.upper()
 
         # Vérifier si la ligne contient un numéro de virement / page de type X/Y (ex: 1/8, 2/8 ... 8/8)
-        v_num, v_tot, v_motif = extract_virement_num_from_line(full_line)
+        v_num, v_tot, v_motif = extract_virement_num_from_line(full_line, max_expected_total=max_expected_total)
         if v_num is not None:
             current_virement_num = v_num
             if v_num not in detected_virement_nums:
@@ -482,10 +494,16 @@ def extract_pdf_table_with_virement_sections(
                 "Ligne Brute PDF": full_line,
             })
 
+    df_out = pd.DataFrame(records)
+    if not df_out.empty and "N° Virement" in df_out.columns:
+        populated_nums = sorted(int(x) for x in df_out["N° Virement"].dropna().unique())
+        if populated_nums:
+            detected_virement_nums = populated_nums
+
     if not detected_virement_nums:
         detected_virement_nums = [1]
 
-    return pd.DataFrame(records), sorted(detected_virement_nums), global_lot
+    return df_out, sorted(detected_virement_nums), global_lot
 
 
 def decode_txt_bytes(raw_bytes: bytes) -> str:
