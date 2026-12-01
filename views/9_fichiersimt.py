@@ -14,7 +14,7 @@ st.set_page_config(
     layout="wide",
 )
 
-st.title("🏦 Rapprochement de Fichier Simt")
+st.title("🏦Fichier Simt")
 st.caption(
     "Extraction d'un PDF regroupant plusieurs virements,"
 )
@@ -819,7 +819,7 @@ custom_words = ["BPQZ", "QZ", "AWB", "CAM"]
 # ==========================================
 # 1️⃣ Chargement des Fichiers & Lancement Manuel
 # ==========================================
-st.subheader("1️⃣ Chargement des Fichiers Sources (PDF & TXT)")
+st.subheader("1️⃣ Chargement des Fichiers(PDF & TXT)")
 col_u1, col_u2 = st.columns(2)
 with col_u1:
     pdf_file = st.file_uploader("📄 Fichier PDF", type=["pdf"], key="pdf_in")
