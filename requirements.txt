@@ -5,3 +5,4 @@ pymupdf
 Pillow
 rapidocr-onnxruntime
 opencv-python-headless
+rapidfuzz
