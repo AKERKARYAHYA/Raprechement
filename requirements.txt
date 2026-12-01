@@ -6,3 +6,5 @@ Pillow
 rapidocr-onnxruntime
 opencv-python-headless
 rapidfuzz
+libgl1
+libglib2.0-0
