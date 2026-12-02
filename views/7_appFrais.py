@@ -127,6 +127,11 @@ KEYWORDS_CONFIG: List[Dict[str, Any]] = [
         "category": "FRAIS ET COMMISSIONS BANCAIRES",
         "observation_base": "COMMISSION SUR TRF",
     },
+    {
+        "keywords": ["TVA/PREDOMICILIATION", "COMMISSION/PREDOMICILIATION", "PRDOM"],
+        "category": "FRAIS ET COMMISSIONS BANCAIRES",
+        "observation_base": "COMMISSION DE PREDOMICILIATION DU TITRE D'IMPORTATION",
+    },
 ]
 
 
