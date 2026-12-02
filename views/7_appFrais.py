@@ -132,6 +132,21 @@ KEYWORDS_CONFIG: List[Dict[str, Any]] = [
         "category": "FRAIS ET COMMISSIONS BANCAIRES",
         "observation_base": "COMMISSION DE PREDOMICILIATION DU TITRE D'IMPORTATION",
     },
+    {
+        "keywords": ["SERVICE BBO", "PRELEVEMENT FRAIS"],
+        "category": "FRAIS ET COMMISSIONS BANCAIRES",
+        "observation_base": "COMMISION ET FRAIS SERVICE DE PRELEVEMENT",
+    },
+    {
+        "keywords": ["TIMBRE/DOMICILIATION TITRE IMPORTATION REF", "TIMBRE/DOMICILIATION"],
+        "category": "DROITS DE TIMBRE",
+        "observation_base": "TIMBRE / DOM.IMPORT MOIS",
+    },
+    {
+        "keywords": ["TIMBRE/DOMICILIATION TITRE IMPORTATION REF", "TIMBRE/DOMICILIATION"],
+        "category": "DROITS DE TIMBRE",
+        "observation_base": "TIMBRE / DOM.IMPORT MOIS",
+    },
 ]
 
 
