@@ -135,7 +135,7 @@ KEYWORDS_CONFIG: List[Dict[str, Any]] = [
     {
         "keywords": ["SERVICE BBO", "PRELEVEMENT FRAIS"],
         "category": "FRAIS ET COMMISSIONS BANCAIRES",
-        "observation_base": "COMMISION ET FRAIS SERVICE DE PRELEVEMENT",
+        "observation_base": "COMMISSIONS ET FRAIS DE SERVICE BBO SUR PRÉLÈVEMENTS ",
     },
     {
         "keywords": ["TIMBRE/DOMICILIATION TITRE IMPORTATION REF", "TIMBRE/DOMICILIATION"],
