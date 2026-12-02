@@ -143,9 +143,9 @@ KEYWORDS_CONFIG: List[Dict[str, Any]] = [
         "observation_base": "TIMBRE / DOM.IMPORT MOIS",
     },
     {
-        "keywords": ["TIMBRE/DOMICILIATION TITRE IMPORTATION REF", "TIMBRE/DOMICILIATION"],
-        "category": "DROITS DE TIMBRE",
-        "observation_base": "TIMBRE / DOM.IMPORT MOIS",
+        "keywords": ["ACTES DE GARANTIES", "FRAIS ACTES DE GARANTIES"],
+        "category": "FRAIS ET COMMISSIONS BANCAIRES",
+        "observation_base": "COMMISSION ET FRAIS ACTES DE GARANTIES",
     },
 ]
 
