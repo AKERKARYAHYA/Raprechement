@@ -163,6 +163,153 @@ def format_date_uniform(raw_date: Any) -> str:
         return raw_str.split(" ")[0]
 
 
+def parse_amount_flexible(raw_val: Any) -> Optional[float]:
+    """Parse flexible numeric strings (spaces, non-breaking spaces, commas, currency, signs)."""
+    if raw_val is None or (isinstance(raw_val, float) and pd.isna(raw_val)):
+        return None
+    if isinstance(raw_val, (int, float)):
+        return float(raw_val)
+
+    s = str(raw_val).strip()
+    if not s or s.lower() in {"nan", "none", "-", "--", "null"}:
+        return None
+
+    # Handle accounting negative parentheses e.g. (120,50)
+    is_paren_neg = False
+    if s.startswith("(") and s.endswith(")"):
+        is_paren_neg = True
+        s = s[1:-1].strip()
+
+    # Remove currency symbols, letters, and spaces (including narrow/non-breaking spaces)
+    s = re.sub(r"[\s\u00a0\u202f]+", "", s)
+    s = re.sub(r"(MAD|DH|EUR|USD|\$)", "", s, flags=re.IGNORECASE)
+
+    # Normalize decimal separator: if both comma and dot exist, remove thousands separator
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+
+    # Keep only valid float characters
+    s = re.sub(r"[^0-9.\-+]", "", s)
+    if not s or s in {".", "-", "+", "-.", "+."}:
+        return None
+
+    try:
+        val = float(s)
+        if is_paren_neg:
+            val = -abs(val)
+        return val
+    except ValueError:
+        return None
+
+
+def read_statement_flexible(uploaded_file: Any) -> pd.DataFrame:
+    """Read CSV/Excel statement flexibly and auto-detect header row if top banner rows exist."""
+    file_name = uploaded_file.name.lower()
+    if file_name.endswith(".csv"):
+        try:
+            df_preview = pd.read_csv(uploaded_file, header=None, nrows=15, sep=None, engine="python")
+        except Exception:
+            uploaded_file.seek(0)
+            df_preview = pd.read_csv(uploaded_file, header=None, nrows=15)
+        reader_fn = lambda hdr_idx: (
+            uploaded_file.seek(0) or pd.read_csv(uploaded_file, header=hdr_idx, sep=None, engine="python")
+        )
+    else:
+        df_preview = pd.read_excel(uploaded_file, header=None, nrows=15)
+        reader_fn = lambda hdr_idx: pd.read_excel(uploaded_file, header=hdr_idx)
+
+    header_tokens = {
+        "date", "libelle", "libellé", "description", "debit", "débit",
+        "credit", "crédit", "montant", "observation", "objet", "motif", "sens"
+    }
+
+    best_row_idx = 0
+    best_score = -1
+
+    for idx, row in df_preview.iterrows():
+        row_cells = [normalize_string(c).lower() for c in row.tolist() if pd.notna(c)]
+        score = sum(
+            1 for cell in row_cells
+            if any(tok in cell for tok in header_tokens)
+        )
+        if score > best_score:
+            best_score = score
+            best_row_idx = idx
+
+    uploaded_file.seek(0)
+    df = reader_fn(best_row_idx if best_score >= 2 else 0)
+    df = df.dropna(how="all").reset_index(drop=True)
+    df.columns = [str(c).strip() for c in df.columns]
+    return df
+
+
+def detect_statement_columns(df_raw: pd.DataFrame) -> Tuple[str, str, Optional[str], Optional[str]]:
+    """Detect date, description, debit/amount, and optional credit/sign columns flexibly."""
+    cols = list(df_raw.columns)
+    norm_cols = {c: normalize_string(c).lower() for c in cols}
+
+    date_col = next(
+        (c for c in cols if any(k in norm_cols[c] for k in ["date", "dt", "operation", "valeur"])),
+        cols[0],
+    )
+
+    desc_col = next(
+        (
+            c
+            for c in cols
+            if any(
+                k in norm_cols[c]
+                for k in ["description", "libelle", "information", "objet", "motif", "intitule", "detail"]
+            )
+        ),
+        cols[1] if len(cols) > 1 else cols[0],
+    )
+
+    # Priority 1: explicit debit / retrait / sortie columns
+    debit_col = next(
+        (
+            c
+            for c in cols
+            if any(k in norm_cols[c] for k in ["debit", "retrait", "sortie", "charge", "frais", "commission"])
+        ),
+        None,
+    )
+
+    # Priority 2: generic montant / operation amount column
+    if debit_col is None:
+        debit_col = next(
+            (
+                c
+                for c in cols
+                if any(k in norm_cols[c] for k in ["montant", "amount", "solde"])
+                and "credit" not in norm_cols[c]
+            ),
+            None,
+        )
+
+    # Priority 3: first numeric-like column other than date/desc
+    if debit_col is None:
+        for c in cols:
+            if c in {date_col, desc_col}:
+                continue
+            parsed = df_raw[c].apply(parse_amount_flexible).dropna()
+            if len(parsed) > 0:
+                debit_col = c
+                break
+
+    credit_col = next(
+        (c for c in cols if any(k in norm_cols[c] for k in ["credit", "entree", "versement"]) and c != debit_col),
+        None,
+    )
+
+    return date_col, desc_col, debit_col, credit_col
+
+
 def extract_taux(type_str: str) -> float:
     """Extract VAT rate based on calculation profile type."""
     s = str(type_str).upper()
@@ -297,11 +444,9 @@ def get_department_tax_and_prorata(
 
     prorata_val = 100.0
     if prorata_col and pd.notna(matched_rows.iloc[0][prorata_col]):
-        try:
-            raw_p = str(matched_rows.iloc[0][prorata_col]).replace(",", ".").replace("%", "").strip()
-            prorata_val = float(raw_p)
-        except (ValueError, TypeError):
-            prorata_val = 100.0
+        parsed_p = parse_amount_flexible(matched_rows.iloc[0][prorata_col])
+        if parsed_p is not None:
+            prorata_val = parsed_p
 
     return selected_department_type, prorata_val
 
@@ -552,7 +697,6 @@ st.caption(
 st.markdown("---")
 
 if not st.session_state.selected_bank:
-    # رسالة احترافية بأسلوب أنيق وألوان متناسقة مع هوية COPAG
     st.markdown(
         """
         <div style="background-color: #F0FDF4; border-left: 5px solid #16A34A; padding: 15px; border-radius: 6px; margin-bottom: 20px;">
@@ -589,10 +733,7 @@ uploaded_file = st.file_uploader(
 
 if uploaded_file is not None:
     try:
-        if uploaded_file.name.endswith(".csv"):
-            df_raw = pd.read_csv(uploaded_file)
-        else:
-            df_raw = pd.read_excel(uploaded_file)
+        df_raw = read_statement_flexible(uploaded_file)
 
         logger.info(
             f"File loaded successfully: {uploaded_file.name} for bank {current_bank}"
@@ -601,37 +742,47 @@ if uploaded_file is not None:
             f"✓ Fichier chargé avec succès : {uploaded_file.name} ({len(df_raw)} lignes)"
         )
 
-        df_raw.columns = [str(c).strip() for c in df_raw.columns]
-        cols = list(df_raw.columns)
+        date_col, desc_col, debit_col, credit_col = detect_statement_columns(df_raw)
 
-        date_col = next((c for c in cols if "date" in c.lower()), cols[0])
-        desc_col = next(
-            (
-                c
-                for c in cols
-                if any(
-                    k in c.lower()
-                    for k in ["description", "libelle", "information", "objet"]
-                )
-            ),
-            cols[1],
+        # Determine whether negative values in debit_col represent debits when positive debits are absent
+        raw_parsed_amounts = (
+            df_raw[debit_col].apply(parse_amount_flexible)
+            if debit_col and debit_col in df_raw.columns
+            else pd.Series([None] * len(df_raw))
         )
-        debit_col = next((c for c in cols if "debit" in c.lower()), None)
+        has_positive_values = any(v is not None and v > 0 for v in raw_parsed_amounts)
+        allow_negative_as_debit = (not has_positive_values) and any(
+            v is not None and v < 0 for v in raw_parsed_amounts
+        )
 
         processed_data = []
         for idx, row in df_raw.iterrows():
-            date_val = format_date_uniform(row[date_col])
-            desc_val = str(row[desc_col]) if pd.notna(row[desc_col]) else ""
+            date_val = format_date_uniform(row[date_col]) if date_col in row else ""
+            desc_val = str(row[desc_col]).strip() if desc_col in row and pd.notna(row[desc_col]) else ""
+
+            # Skip pure summary/total rows if description clearly indicates totals
+            if any(tok in normalize_string(desc_val) for tok in ["TOTAL GENERAL", "SOLDE FINAL", "SOUS TOTAL"]):
+                continue
 
             montant = 0.0
-            if debit_col and pd.notna(row[debit_col]):
-                try:
-                    raw_amt = str(row[debit_col]).replace(",", ".").replace(" ", "").strip()
-                    montant = float(raw_amt)
-                except (ValueError, TypeError):
-                    montant = 0.0
+            parsed_amt = raw_parsed_amounts.iloc[idx] if idx < len(raw_parsed_amounts) else None
+            if parsed_amt is not None:
+                if parsed_amt > 0:
+                    montant = parsed_amt
+                elif parsed_amt < 0 and allow_negative_as_debit:
+                    montant = abs(parsed_amt)
 
-            if montant > 0:
+            # Fallback: if debit_col didn't yield amount, inspect other numeric columns
+            if montant == 0.0:
+                for c in df_raw.columns:
+                    if c in {date_col, desc_col, credit_col}:
+                        continue
+                    alt_val = parse_amount_flexible(row[c])
+                    if alt_val is not None and alt_val > 0:
+                        montant = alt_val
+                        break
+
+            if montant > 0 and desc_val:
                 cat_label, obs_base = classify_transaction(desc_val, current_bank)
                 processed_data.append(
                     {
@@ -647,6 +798,12 @@ if uploaded_file is not None:
 
         if df_processed.empty:
             st.warning("⚠️ Aucune ligne de débit/commission trouvée dans le fichier.")
+            with st.expander("🔍 Diagnostic des colonnes et aperçu du fichier"):
+                st.write("Colonnes détectées :", list(df_raw.columns))
+                st.write(
+                    f"Colonne Date: `{date_col}` | Colonne Description: `{desc_col}` | Colonne Débit/Montant: `{debit_col}`"
+                )
+                st.dataframe(df_raw.head(10))
             logger.warning("Processed dataframe is empty.")
         else:
             grouped_summary = (
