@@ -90,7 +90,7 @@ def find_column_smart(df, possible_keywords):
             if ratio > highest_ratio:
                 highest_ratio = ratio
                 best_match = col
-                
+
     if highest_ratio >= 0.5:
         return best_match
     return None
@@ -101,11 +101,9 @@ def normalize_ref(val):
         return ""
     s = str(val).strip()
     s = re.sub(r'\.0$', '', s)
-    # Extraction des chiffres uniquement
     digits = re.findall(r'\d+', s)
     if not digits:
         return ""
-    # Prendre la plus longue séquence de chiffres et supprimer les zéros initiaux
     longest_num = max(digits, key=len)
     cleaned = longest_num.lstrip('0')
     return cleaned if cleaned else "0"
@@ -115,13 +113,11 @@ def extract_ref_from_description(desc_text, erp_refs_set):
     if pd.isna(desc_text):
         return ""
     s = str(desc_text)
-    # Jib ga3 l-arqam li kaynin f la description
     numbers = re.findall(r'\d+', s)
     for num in numbers:
         norm = num.lstrip('0')
         if norm in erp_refs_set:
             return norm
-    # Ila malqach match direct f set dyal ERP, rja3 atwal raqam kayn f description
     if numbers:
         longest = max(numbers, key=len).lstrip('0')
         return longest if longest else "0"
@@ -140,14 +136,13 @@ if run_btn:
         try:
             file1_name = os.path.splitext(file1.name)[0]
             file2_name = os.path.splitext(file2.name)[0]
-            
+
             df_erp = pd.read_excel(file1) if file1.name.endswith(('.xlsx', '.xls')) else pd.read_csv(file1)
             df_rlv = pd.read_excel(file2) if file2.name.endswith(('.xlsx', '.xls')) else pd.read_csv(file2)
-            
+
             df_erp.columns = df_erp.columns.astype(str).str.strip()
             df_rlv.columns = df_rlv.columns.astype(str).str.strip()
-            
-            # Mots-clés pour la détection
+
             ref_keywords = ['reference', 'ref', 'référence', 'num_chèque', 'cheque', 'chq', 'code', 'num', 'n°']
             desc_keywords = ['description', 'libelle', 'libellé', 'motif', 'detail', 'opération', 'operation']
             amt_keywords = ['amount', 'montant', 'solde', 'prix', 'valeur', 'total', 'mnt', 'credit', 'debit']
@@ -158,39 +153,37 @@ if run_btn:
             erp_amt_col = find_column_smart(df_erp, amt_keywords)
             erp_date_col = find_column_smart(df_erp, date_keywords)
 
-            # 2. Détection des colonnes RLV (Description, Reference optionnelle, Montant, Date)
+            # 2. Détection des colonnes RLV
             rlv_desc_col = find_column_smart(df_rlv, desc_keywords)
             rlv_ref_col = find_column_smart(df_rlv, ref_keywords)
             rlv_amt_col = find_column_smart(df_rlv, amt_keywords)
             rlv_date_col = find_column_smart(df_rlv, date_keywords)
-            
+
             if not erp_ref_col or not erp_amt_col:
                 st.error("❌ Impossible de détecter les colonnes 'Reference' ou 'Montant' dans le fichier ERP.")
                 st.stop()
-                
+
             if not rlv_amt_col or (not rlv_desc_col and not rlv_ref_col):
                 st.error("❌ Impossible de détecter 'Description'/'Reference' ou 'Montant' dans le fichier RLV.")
                 st.stop()
-            
+
             # Préparation ERP
             erp_clean = pd.DataFrame()
             erp_clean['Ref_Unified'] = df_erp[erp_ref_col].apply(normalize_ref)
             erp_clean['Reference_Origine'] = df_erp[erp_ref_col].astype(str).str.strip().str.replace(r'\.0$', '', regex=True)
             erp_clean['Amount_ERP'] = pd.to_numeric(df_erp[erp_amt_col].astype(str).str.replace(',', '.').str.replace(' ', ''), errors='coerce').fillna(0.0)
             erp_clean['Date_ERP'] = df_erp[erp_date_col] if erp_date_col else "N/A"
-            
-            # Filtrer les références vides
+
             erp_clean = erp_clean[erp_clean['Ref_Unified'] != ""].copy()
             erp_refs_set = set(erp_clean['Ref_Unified'].unique())
-            
-            # Préparation RLV (Extraction intelligente depuis Description ou colonne Reference)
-            rlv_clean = pd.DataFrame()
+
+            # Préparation RLV (m3a htifad b index asli bach n3arfo li ma t-matchach)
+            rlv_clean = pd.DataFrame(index=df_rlv.index)
             if rlv_desc_col:
                 rlv_clean['Ref_Unified'] = df_rlv[rlv_desc_col].apply(lambda x: extract_ref_from_description(x, erp_refs_set))
             else:
                 rlv_clean['Ref_Unified'] = df_rlv[rlv_ref_col].apply(normalize_ref)
-                
-            # Fallback si Description n'a rien donné mais une colonne Reference existe dans RLV
+
             if rlv_desc_col and rlv_ref_col:
                 mask_empty = rlv_clean['Ref_Unified'] == ""
                 rlv_clean.loc[mask_empty, 'Ref_Unified'] = df_rlv.loc[mask_empty, rlv_ref_col].apply(normalize_ref)
@@ -198,61 +191,86 @@ if run_btn:
             rlv_clean['Amount_RLV'] = pd.to_numeric(df_rlv[rlv_amt_col].astype(str).str.replace(',', '.').str.replace(' ', ''), errors='coerce').fillna(0.0)
             rlv_clean['Date_RLV'] = df_rlv[rlv_date_col] if rlv_date_col else "N/A"
             rlv_clean['Description_RLV'] = df_rlv[rlv_desc_col] if rlv_desc_col else ""
-            
-            rlv_clean = rlv_clean[rlv_clean['Ref_Unified'] != ""].copy()
+            rlv_clean['_rlv_orig_idx'] = df_rlv.index
+
+            rlv_valid = rlv_clean[rlv_clean['Ref_Unified'] != ""].copy()
 
             # 3. Calcul des occurrences par fichier avant fusion
             occ_erp = erp_clean['Ref_Unified'].value_counts().reset_index()
             occ_erp.columns = ['Ref_Unified', f'Occurrences_{file1_name}']
-            
-            occ_rlv = rlv_clean['Ref_Unified'].value_counts().reset_index()
+
+            occ_rlv = rlv_valid['Ref_Unified'].value_counts().reset_index()
             occ_rlv.columns = ['Ref_Unified', f'Occurrences_{file2_name}']
-            
+
             # 4. Fusion (Merge) sur la clé unifiée
-            merged = pd.merge(erp_clean, rlv_clean, on='Ref_Unified', how='inner')
-            
+            merged = pd.merge(erp_clean, rlv_valid, on='Ref_Unified', how='inner')
+
             if merged.empty:
                 st.warning("⚠️ Aucune correspondance de référence trouvée entre le fichier ERP et les descriptions du fichier RLV.")
                 st.stop()
-            
+
             # 5. Comparaison des montants et calcul de l'Écart
             merged['Ecart'] = (merged['Amount_ERP'].abs() - merged['Amount_RLV'].abs()).abs().round(2)
-            
+
             # Filtrage selon la tolérance définie par l'utilisateur
             matched_df = merged[merged['Ecart'] <= tolerance].copy()
-            
+
+            # Lignes RLV non matchées (li ma dakhlouch f matched_df wla li ma 3andhomch ref)
+            matched_rlv_indices = set(matched_df['_rlv_orig_idx'].dropna().tolist()) if not matched_df.empty else set()
+            non_matching_rlv_df = pd.DataFrame({
+                'Date': df_rlv[rlv_date_col] if rlv_date_col else "N/A",
+                'Reference_RLV': rlv_clean['Ref_Unified'],
+                'Description': df_rlv[rlv_desc_col] if rlv_desc_col else "",
+                'Amount': pd.to_numeric(df_rlv[rlv_amt_col].astype(str).str.replace(',', '.').str.replace(' ', ''), errors='coerce').fillna(0.0).round(2),
+            }, index=df_rlv.index)
+            non_matching_rlv_df = non_matching_rlv_df[~non_matching_rlv_df.index.isin(matched_rlv_indices)].copy()
+            non_matching_rlv_df = pd.merge(
+                non_matching_rlv_df,
+                occ_rlv,
+                left_on='Reference_RLV',
+                right_on='Ref_Unified',
+                how='left'
+            ).drop(columns=['Ref_Unified'], errors='ignore').reset_index(drop=True)
+
             if matched_df.empty:
                 st.warning(f"⚠️ Des références ont été trouvées ({len(merged)}), mais aucun montant ne correspond dans la tolérance de {tolerance}.")
-                st.stop()
-            
-            # Mise en forme de la table finale
-            matched_df['Date'] = matched_df['Date_RLV'].where(matched_df['Date_RLV'] != "N/A", matched_df['Date_ERP'])
-            matched_df['Reference'] = matched_df['Ref_Unified']
-            matched_df['Amount'] = matched_df['Amount_ERP'].round(2)
-            
-            result_cols = ['Date', 'Reference', 'Amount', 'Ecart']
-            matched_df = matched_df[result_cols].drop_duplicates()
-            
-            # 6. Jointure avec les occurrences
-            final_df = pd.merge(matched_df, occ_erp, left_on='Reference', right_on='Ref_Unified', how='left').drop(columns=['Ref_Unified'], errors='ignore')
-            final_df = pd.merge(final_df, occ_rlv, left_on='Reference', right_on='Ref_Unified', how='left').drop(columns=['Ref_Unified'], errors='ignore')
-            
-            st.success(f"✅ Rapprochement effectué avec succès ! ({len(final_df)} correspondances validées)")
-            st.dataframe(final_df, use_container_width=True)
-            
-            # 7. Export Excel (.xlsx)
+                final_df = pd.DataFrame(columns=['Date', 'Reference', 'Amount', 'Ecart', f'Occurrences_{file1_name}', f'Occurrences_{file2_name}'])
+            else:
+                matched_df['Date'] = matched_df['Date_RLV'].where(matched_df['Date_RLV'] != "N/A", matched_df['Date_ERP'])
+                matched_df['Reference'] = matched_df['Ref_Unified']
+                matched_df['Amount'] = matched_df['Amount_ERP'].round(2)
+
+                result_cols = ['Date', 'Reference', 'Amount', 'Ecart']
+                matched_df = matched_df[result_cols].drop_duplicates()
+
+                final_df = pd.merge(matched_df, occ_erp, left_on='Reference', right_on='Ref_Unified', how='left').drop(columns=['Ref_Unified'], errors='ignore')
+                final_df = pd.merge(final_df, occ_rlv, left_on='Reference', right_on='Ref_Unified', how='left').drop(columns=['Ref_Unified'], errors='ignore')
+
+            st.success(f"✅ Rapprochement effectué avec succès ! ({len(final_df)} correspondances validées | {len(non_matching_rlv_df)} lignes RLV non matchées)")
+
+            tab1, tab2 = st.tabs([
+                f"Matching_Résultat ({len(final_df)})",
+                f"Non_Matching_RLV ({len(non_matching_rlv_df)})"
+            ])
+            with tab1:
+                st.dataframe(final_df, use_container_width=True)
+            with tab2:
+                st.dataframe(non_matching_rlv_df, use_container_width=True)
+
+            # 7. Export Excel (.xlsx) b 2 feuilles: Matching_Résultat + Non_Matching_RLV
             buffer = io.BytesIO()
             with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
                 final_df.to_excel(writer, index=False, sheet_name='Matching_Résultat')
+                non_matching_rlv_df.to_excel(writer, index=False, sheet_name='Non_Matching_RLV')
             buffer.seek(0)
-            
+
             st.download_button(
                 label="📥 Télécharger le résultat (Fichier Excel .xlsx)",
                 data=buffer,
                 file_name="resultat_rapprochement.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
-            
+
         except Exception as e:
             st.error(f"Une erreur s'est produite lors du traitement : {str(e)}")
     else:
